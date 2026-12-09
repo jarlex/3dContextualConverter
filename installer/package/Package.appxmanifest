@@ -23,7 +23,7 @@
   </Capabilities>
   <Resources><Resource Language="en-us" /></Resources>
   <Applications>
-    <Application Id="3DConverter" Executable="3DConverter.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+    <Application Id="ConverterApp" Executable="3DConverter.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
       <uap:VisualElements DisplayName="3DConverter" Description="3DConverter Explorer menu" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>
         <com:Extension Category="windows.comServer">
