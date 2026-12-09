@@ -122,8 +122,8 @@ jobs:
             $command = Join-Path $child 'command'
             $menuKeys += $root, $child, $command
           }
-          & $setup.FullName /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
-          if ($LASTEXITCODE -ne 0) { Stop-InstallerValidation "Silent installer failed with exit code $LASTEXITCODE" }
+          $installerProcess = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          if ($installerProcess.ExitCode -ne 0) { Stop-InstallerValidation "Silent installer failed with exit code $($installerProcess.ExitCode)" }
           foreach ($extension in $extensions) {
             $root = "HKCU:\Software\Classes\SystemFileAssociations\$extension\shell\3DConverter"
             $child = Join-Path $root 'ExtendedSubCommandsKey\Shell\ConvertToSTL'
@@ -140,8 +140,8 @@ jobs:
           }
           $uninstaller = Join-Path $installDir 'unins000.exe'
           if (-not (Test-Path $uninstaller)) { Stop-InstallerValidation 'Inno Setup uninstaller was not installed.' }
-          & $uninstaller /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
-          if ($LASTEXITCODE -ne 0) { Stop-InstallerValidation "Silent uninstaller failed with exit code $LASTEXITCODE" }
+          $uninstallerProcess = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          if ($uninstallerProcess.ExitCode -ne 0) { Stop-InstallerValidation "Silent uninstaller failed with exit code $($uninstallerProcess.ExitCode)" }
           foreach ($key in $menuKeys) {
             if (Test-Path $key) { Stop-InstallerValidation "Application-owned shell menu key remains after uninstall: $key" }
           }
