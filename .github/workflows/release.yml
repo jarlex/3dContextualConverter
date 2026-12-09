@@ -224,13 +224,25 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          function Write-BoundedDiagnostic([string]$Title, [string[]]$Lines) {
+            $details = (($Lines | Select-Object -First 5 | ForEach-Object {
+              $line = ("$_" -replace '[\r\n]+', ' ' -replace '(?i)[a-z]:\\[^\r\n]*', '[path]' -replace '\\\\[^\r\n]*', '[path]')
+              if ($line.Length -gt 300) { $line = $line.Substring(0, 300) }
+              $line
+            }) -join ' | ')
+            $details = $details -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A' -replace ':', '%3A' -replace ',', '%2C'
+            Write-Output "::error title=$Title::$details"
+          }
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products '*' -property installationPath
           if (-not $vs) { throw 'Visual Studio installation was not found.' }
           $devcmd = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
           $output = Join-Path $env:RUNNER_TEMP 'ExplorerCommandSmokeTest.exe'
           cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 `"$PWD\installer\native\ExplorerCommandSmokeTest.cpp`" /link ole32.lib shell32.lib uuid.lib /OUT:`"$output`""
-          if ($LASTEXITCODE -ne 0) { throw "Explorer command smoke host build failed: $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) {
+            Write-BoundedDiagnostic 'Explorer COM smoke host build' @("Compiler exit code: $LASTEXITCODE")
+            throw "Explorer command smoke host build failed: $LASTEXITCODE"
+          }
 
       - name: Validate Windows 11 sparse package registration and removal
         shell: pwsh
@@ -238,27 +250,85 @@ jobs:
           3DCONVERTER_CI_TRUST: '1'
         run: |
           $ErrorActionPreference = 'Stop'
+          function Write-BoundedDiagnostic([string]$Title, [string[]]$Lines) {
+            $selected = @($Lines | Select-Object -First 5)
+            $details = (($selected | ForEach-Object {
+              $line = ("$_" -replace '[\r\n]+', ' ' -replace '(?i)[a-z]:\\[^\r\n]*', '[path]' -replace '\\\\[^\r\n]*', '[path]')
+              if ($line.Length -gt 300) { $line = $line.Substring(0, 300) }
+              $line
+            }) -join ' | ')
+            $details = $details -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A' -replace ':', '%3A' -replace ',', '%2C'
+            Write-Output "::error title=$Title::$details"
+          }
           $setup = Get-ChildItem 'validation' -Filter '3DConverter-Setup-*-x64.exe' | Select-Object -First 1
-          if (-not $setup) { throw 'Installer artifact was not downloaded.' }
-          $process = Start-Process $setup.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)." }
+          if (-not $setup) {
+            Write-BoundedDiagnostic 'Installer validation' @('Installer artifact was not downloaded.')
+            throw 'Installer artifact was not downloaded.'
+          }
+          try {
+            $process = Start-Process $setup.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          } catch {
+            Write-BoundedDiagnostic 'Installer start failed' @($_.Exception.Message)
+            throw
+          }
           $installDir = Join-Path $env:LOCALAPPDATA 'Programs\3DConverter'
-          $package = Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction Stop
-          if (-not $package) { throw 'Sparse package registration was not found.' }
+          if ($process.ExitCode -ne 0) {
+            $registrationLog = Join-Path $installDir 'modern-menu-registration.log'
+            if (Test-Path $registrationLog) {
+              Write-BoundedDiagnostic 'Installer registration failed' (Get-Content -LiteralPath $registrationLog -TotalCount 5)
+            } else {
+              Write-BoundedDiagnostic 'Installer process failed' @("Silent Setup exit code: $($process.ExitCode); registration log was not present.")
+            }
+            throw "Installer failed with exit code $($process.ExitCode)."
+          }
+          $package = Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue
+          if (-not $package) {
+            Write-BoundedDiagnostic 'Sparse package not registered' @('Get-AppxPackage returned no matching package.')
+            throw 'Sparse package registration was not found.'
+          }
           $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}_is1'
-          if (-not (Test-Path $uninstallKey)) { throw '3DConverter uninstall entry was not registered.' }
-          if ((Get-ItemPropertyValue $uninstallKey -Name DisplayName -ErrorAction SilentlyContinue) -ne '3DConverter') { throw 'Uninstall entry does not identify 3DConverter.' }
+          if (-not (Test-Path $uninstallKey)) {
+            Write-BoundedDiagnostic 'Uninstall entry missing' @('Inno Setup did not create its per-user uninstall registration.')
+            throw '3DConverter uninstall entry was not registered.'
+          }
+          if ((Get-ItemPropertyValue $uninstallKey -Name DisplayName -ErrorAction SilentlyContinue) -ne '3DConverter') {
+            Write-BoundedDiagnostic 'Uninstall entry invalid' @('The per-user uninstall DisplayName did not match 3DConverter.')
+            throw 'Uninstall entry does not identify 3DConverter.'
+          }
           foreach ($file in @('3DConverter.exe', '3DConverterShell.dll', '3DConverter-Identity.msix', '3DConverter.cer', 'Register-ExplorerMenu.ps1', 'Unregister-ExplorerMenu.ps1', 'assimp.exe', 'LICENSE', 'GO-LICENSE.txt', 'X-SYS-LICENSE.txt', 'INNO-SETUP-LICENSE.txt', 'ASSIMP-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt')) {
-            if (-not (Test-Path (Join-Path $installDir $file))) { throw "Installed app file is missing: $file" }
+            if (-not (Test-Path (Join-Path $installDir $file))) {
+              Write-BoundedDiagnostic 'Installed file missing' @("Required package file is missing: $file")
+              throw "Installed app file is missing: $file"
+            }
           }
           $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $installDir '3DConverter.cer'))
           $smokeHost = Join-Path $env:RUNNER_TEMP 'ExplorerCommandSmokeTest.exe'
           & $smokeHost (Join-Path $env:WINDIR 'win.ini')
-          if ($LASTEXITCODE -ne 0) { throw "Explorer COM activation smoke test failed with exit code $LASTEXITCODE." }
+          if ($LASTEXITCODE -ne 0) {
+            Write-BoundedDiagnostic 'Explorer COM smoke host failed' @("Activation smoke host exit code: $LASTEXITCODE")
+            throw "Explorer COM activation smoke test failed with exit code $LASTEXITCODE."
+          }
           # This exercises registered COM activation, not Explorer's actual visual menu rendering.
           $uninstaller = Join-Path $env:LOCALAPPDATA 'Programs\3DConverter\unins000.exe'
-          $remove = Start-Process $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
-          if ($remove.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($remove.ExitCode)." }
-          if (Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue) { throw 'Sparse package remains after uninstall.' }
-          if (Get-ChildItem 'Cert:\CurrentUser\TrustedPeople' | Where-Object Thumbprint -eq $certificate.Thumbprint) { throw 'App-owned certificate remains after uninstall.' }
-          if (Test-Path $installDir) { throw 'Installed app files remain after uninstall.' }
+          try {
+            $remove = Start-Process $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          } catch {
+            Write-BoundedDiagnostic 'Uninstaller start failed' @($_.Exception.Message)
+            throw
+          }
+          if ($remove.ExitCode -ne 0) {
+            Write-BoundedDiagnostic 'Uninstaller failed' @("Uninstaller exit code: $($remove.ExitCode)")
+            throw "Uninstaller failed with exit code $($remove.ExitCode)."
+          }
+          if (Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue) {
+            Write-BoundedDiagnostic 'Sparse package remained' @('The sparse identity remained registered after uninstall.')
+            throw 'Sparse package remains after uninstall.'
+          }
+          if (Get-ChildItem 'Cert:\CurrentUser\TrustedPeople' | Where-Object Thumbprint -eq $certificate.Thumbprint) {
+            Write-BoundedDiagnostic 'Certificate remained' @('The app-owned Trusted People certificate remained after uninstall.')
+            throw 'App-owned certificate remains after uninstall.'
+          }
+          if (Test-Path $installDir) {
+            Write-BoundedDiagnostic 'Installed files remained' @('The application install directory remained after uninstall.')
+            throw 'Installed app files remain after uninstall.'
+          }

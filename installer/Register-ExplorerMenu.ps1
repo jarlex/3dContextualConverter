@@ -9,12 +9,14 @@ $packagePath = Join-Path $AppPath '3DConverter-Identity.msix'
 $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
 $trustedPeople = 'Cert:\CurrentUser\TrustedPeople'
 $certificateWasTrusted = @(Get-ChildItem $trustedPeople | Where-Object Thumbprint -eq $certificate.Thumbprint).Count -gt 0
+$registrationStage = 'certificate-import'
 
 try {
     if (-not $certificateWasTrusted) {
         Import-Certificate -FilePath $CertificatePath -CertStoreLocation $trustedPeople | Out-Null
     }
     try {
+        $registrationStage = 'package-registration'
         Add-AppxPackage -Path $packagePath -ExternalLocation $AppPath -ErrorAction Stop
     } catch {
         if ($_.Exception.HResult.ToString('X8') -ne '80073CFB') {
@@ -31,6 +33,17 @@ try {
         Add-AppxPackage -Path $packagePath -ExternalLocation $AppPath -ErrorAction Stop
     }
 } catch {
+    $exceptionType = $_.Exception.GetType().Name
+    $exceptionMessage = $_.Exception.Message -replace '(?i)[a-z]:\\[^\r\n]*', '[path]' -replace '\\\\[^\r\n]*', '[path]'
+    $exceptionMessage = ($exceptionMessage -replace '[\r\n]+', ' ')
+    if ($exceptionMessage.Length -gt 300) { $exceptionMessage = $exceptionMessage.Substring(0, 300) }
+    $logPath = Join-Path $AppPath 'modern-menu-registration.log'
+    try {
+        "stage=$registrationStage`ntype=$exceptionType`nmessage=$exceptionMessage" |
+            Set-Content -LiteralPath $logPath -Encoding utf8 -ErrorAction Stop
+    } catch {
+        # Preserve the registration failure if diagnostics cannot be written.
+    }
     if (-not $certificateWasTrusted) {
         Get-ChildItem $trustedPeople | Where-Object Thumbprint -eq $certificate.Thumbprint |
             Remove-Item -Force -ErrorAction SilentlyContinue
