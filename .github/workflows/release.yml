@@ -283,7 +283,12 @@ jobs:
           }
           $package = Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue
           if (-not $package) {
-            Write-BoundedDiagnostic 'Sparse package not registered' @('Get-AppxPackage returned no matching package.')
+            $registrationLog = Join-Path $installDir 'modern-menu-registration.log'
+            if (Test-Path $registrationLog) {
+              Write-BoundedDiagnostic 'Sparse package not registered' (Get-Content -LiteralPath $registrationLog -TotalCount 5)
+            } else {
+              Write-BoundedDiagnostic 'Sparse package not registered' @('Get-AppxPackage returned no matching package; registration log was not present.')
+            }
             throw 'Sparse package registration was not found.'
           }
           $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}_is1'
