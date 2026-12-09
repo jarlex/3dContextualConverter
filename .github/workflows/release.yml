@@ -175,37 +175,6 @@ jobs:
             Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force -ErrorAction SilentlyContinue
           }
 
-      - name: Verify installer and uninstaller
-        shell: pwsh
-        env:
-          3DCONVERTER_CI_TRUST: '1'
-        run: |
-          $ErrorActionPreference = 'Stop'
-          function Stop-InstallerValidation([string]$message) {
-            Write-Output "::error title=Installer validation::$message"
-            exit 1
-          }
-          $setup = Get-ChildItem 'installer/output' -Filter '3DConverter-Setup-*-x64.exe' | Select-Object -First 1
-          if (-not $setup) { Stop-InstallerValidation 'Compiled installer was not produced.' }
-          $installDir = Join-Path $env:LOCALAPPDATA 'Programs\3DConverter'
-          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}_is1'
-          $installerProcess = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
-          if ($installerProcess.ExitCode -ne 0) { Stop-InstallerValidation "Silent installer failed with exit code $($installerProcess.ExitCode)" }
-          if (-not (Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue)) { Stop-InstallerValidation 'Sparse Explorer identity package was not registered.' }
-          if (-not (Test-Path $uninstallKey)) { Stop-InstallerValidation '3DConverter uninstall entry was not registered.' }
-          if ((Get-ItemPropertyValue $uninstallKey -Name DisplayName -ErrorAction SilentlyContinue) -ne '3DConverter') { Stop-InstallerValidation 'Uninstall entry does not identify 3DConverter.' }
-          foreach ($file in @('3DConverter.exe', '3DConverterShell.dll', '3DConverter-Identity.msix', '3DConverter.cer', 'Register-ExplorerMenu.ps1', 'Unregister-ExplorerMenu.ps1', 'assimp.exe', 'LICENSE', 'GO-LICENSE.txt', 'X-SYS-LICENSE.txt', 'INNO-SETUP-LICENSE.txt', 'ASSIMP-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt')) {
-            if (-not (Test-Path (Join-Path $installDir $file))) { Stop-InstallerValidation "Installed app file is missing: $file" }
-          }
-          $uninstaller = Join-Path $installDir 'unins000.exe'
-          if (-not (Test-Path $uninstaller)) { Stop-InstallerValidation 'Inno Setup uninstaller was not installed.' }
-          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $installDir '3DConverter.cer'))
-          $uninstallerProcess = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
-          if ($uninstallerProcess.ExitCode -ne 0) { Stop-InstallerValidation "Silent uninstaller failed with exit code $($uninstallerProcess.ExitCode)" }
-          if (Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue) { Stop-InstallerValidation 'Sparse Explorer package remains after uninstall.' }
-          if (Get-ChildItem 'Cert:\CurrentUser\TrustedPeople' | Where-Object Thumbprint -eq $certificate.Thumbprint) { Stop-InstallerValidation 'App-owned certificate remains after uninstall.' }
-          if (Test-Path $installDir) { Stop-InstallerValidation 'Installed app files remain after uninstall.' }
-
       - name: Upload installer artifact
         uses: actions/upload-artifact@v5
         with:
@@ -273,8 +242,16 @@ jobs:
           if (-not $setup) { throw 'Installer artifact was not downloaded.' }
           $process = Start-Process $setup.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)." }
+          $installDir = Join-Path $env:LOCALAPPDATA 'Programs\3DConverter'
           $package = Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction Stop
           if (-not $package) { throw 'Sparse package registration was not found.' }
+          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}_is1'
+          if (-not (Test-Path $uninstallKey)) { throw '3DConverter uninstall entry was not registered.' }
+          if ((Get-ItemPropertyValue $uninstallKey -Name DisplayName -ErrorAction SilentlyContinue) -ne '3DConverter') { throw 'Uninstall entry does not identify 3DConverter.' }
+          foreach ($file in @('3DConverter.exe', '3DConverterShell.dll', '3DConverter-Identity.msix', '3DConverter.cer', 'Register-ExplorerMenu.ps1', 'Unregister-ExplorerMenu.ps1', 'assimp.exe', 'LICENSE', 'GO-LICENSE.txt', 'X-SYS-LICENSE.txt', 'INNO-SETUP-LICENSE.txt', 'ASSIMP-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt')) {
+            if (-not (Test-Path (Join-Path $installDir $file))) { throw "Installed app file is missing: $file" }
+          }
+          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $installDir '3DConverter.cer'))
           $smokeHost = Join-Path $env:RUNNER_TEMP 'ExplorerCommandSmokeTest.exe'
           & $smokeHost (Join-Path $env:WINDIR 'win.ini')
           if ($LASTEXITCODE -ne 0) { throw "Explorer COM activation smoke test failed with exit code $LASTEXITCODE." }
@@ -283,3 +260,5 @@ jobs:
           $remove = Start-Process $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
           if ($remove.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($remove.ExitCode)." }
           if (Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue) { throw 'Sparse package remains after uninstall.' }
+          if (Get-ChildItem 'Cert:\CurrentUser\TrustedPeople' | Where-Object Thumbprint -eq $certificate.Thumbprint) { throw 'App-owned certificate remains after uninstall.' }
+          if (Test-Path $installDir) { throw 'Installed app files remain after uninstall.' }
