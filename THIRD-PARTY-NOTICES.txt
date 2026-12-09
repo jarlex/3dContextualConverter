@@ -19,3 +19,11 @@ Inno Setup
 The Windows installer is generated with Inno Setup, version 6.7.1. The
 complete license text is installed as INNO-SETUP-LICENSE.txt alongside the
 application.
+
+Windows Explorer integration
+The modern Windows 11 Explorer context menu is implemented by the 3DConverter
+native COM command extension and sparse identity package. Its signing
+certificate is self-signed for personal use. The installer imports only the
+public certificate into the installing user's Trusted People store after
+explicit confirmation. This local trust does not establish a publicly trusted
+publisher identity, and Windows SmartScreen may still display warnings.

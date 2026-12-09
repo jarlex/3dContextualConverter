@@ -8,42 +8,26 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		fail("Usage: 3dContextualConverter.exe <source-file> | install | uninstall")
+	if len(os.Args) != 2 {
+		fail("Usage: 3DConverter.exe <source-file>")
 	}
-	switch strings.ToLower(os.Args[1]) {
-	case "install":
-		if err := installShellVerb(os.Executable); err != nil {
-			fail(err.Error())
+	input := os.Args[1]
+	output, err := outputPath(input)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	if _, err := os.Stat(output); err == nil {
+		if !confirmReplace(output) {
 			return
 		}
-	case "uninstall":
-		if err := uninstallShellVerb(); err != nil {
-			fail(err.Error())
-			return
-		}
-	default:
-		if len(os.Args) != 2 {
-			fail("Convert exactly one source file at a time.")
-		}
-		input := os.Args[1]
-		output, err := outputPath(input)
-		if err != nil {
-			fail(err.Error())
-			return
-		}
-		if _, err := os.Stat(output); err == nil {
-			if !confirmReplace(output) {
-				return
-			}
-		} else if !os.IsNotExist(err) {
-			fail(fmt.Sprintf("Cannot check output file %q: %v", output, err))
-			return
-		}
-		if err := runConversion(input, output); err != nil {
-			fail(err.Error())
-			return
-		}
+	} else if !os.IsNotExist(err) {
+		fail(fmt.Sprintf("Cannot check output file %q: %v", output, err))
+		return
+	}
+	if err := runConversion(input, output); err != nil {
+		fail(err.Error())
+		return
 	}
 }
 

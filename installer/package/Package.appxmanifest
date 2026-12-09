@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+         xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap com desktop4 uap10 rescap">
+  <Identity Name="Jarlex.3DConverter.Sparse" Publisher="CN=3DConverter Personal" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>3DConverter</DisplayName>
+    <PublisherDisplayName>3DConverter</PublisherDisplayName>
+    <Description>Windows Explorer context menu integration for 3DConverter.</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+  <Resources><Resource Language="en-us" /></Resources>
+  <Applications>
+    <Application Id="3DConverter" Executable="3DConverter.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements DisplayName="3DConverter" Description="3DConverter Explorer menu" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+              <com:SurrogateServer AppId="D3C0A2B1-7C71-4B44-97A1-3D2FCE410000" DisplayName="3DConverter Explorer command server">
+              <com:Class Id="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" Path="3DConverterShell.dll" ThreadingModel="STA" />
+              <com:Class Id="D3C0A2B1-7C71-4B44-97A1-3D2FCE410002" Path="3DConverterShell.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop4:ItemType Type=".3mf"><desktop4:Verb Id="3DConverter" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
+            <desktop4:ItemType Type=".3ds"><desktop4:Verb Id="3DConverter" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
+            <desktop4:ItemType Type=".obj"><desktop4:Verb Id="3DConverter" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

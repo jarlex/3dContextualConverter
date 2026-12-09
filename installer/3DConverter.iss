@@ -18,6 +18,7 @@ Uninstallable=yes
 UninstallDisplayName=3DConverter
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
+MinVersion=10.0.22000
 ChangesAssociations=yes
 OutputDir=output
 OutputBaseFilename=3DConverter-Setup-{#AppVersion}-x64
@@ -33,13 +34,53 @@ Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\Uninstall 3DConverter"; Filename: "{uninstallexe}"
 
-[Registry]
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3mf\shell\3DConverter"; ValueType: string; ValueName: "MUIVerb"; ValueData: "3DConverter"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3mf\shell\3DConverter\ExtendedSubCommandsKey\Shell\ConvertToSTL"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Convert to STL"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3mf\shell\3DConverter\ExtendedSubCommandsKey\Shell\ConvertToSTL\command"; ValueType: string; ValueName: ""; ValueData: """{app}\3DConverter.exe"" ""%1"""; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3ds\shell\3DConverter"; ValueType: string; ValueName: "MUIVerb"; ValueData: "3DConverter"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3ds\shell\3DConverter\ExtendedSubCommandsKey\Shell\ConvertToSTL"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Convert to STL"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.3ds\shell\3DConverter\ExtendedSubCommandsKey\Shell\ConvertToSTL\command"; ValueType: string; ValueName: ""; ValueData: """{app}\3DConverter.exe"" ""%1"""; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\3DConverter"; ValueType: string; ValueName: "MUIVerb"; ValueData: "3DConverter"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\3DConverter\ExtendedSubCommandsKey\Shell\ConvertToSTL"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Convert to STL"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\3DConverter\ExtendedSubCommandsKey\Shell\ConvertToSTL\command"; ValueType: string; ValueName: ""; ValueData: """{app}\3DConverter.exe"" ""%1"""; Flags: uninsdeletekey
+[Code]
+const
+  IdentityName = 'Jarlex.3DConverter.Sparse';
+
+var
+  TrustCertificate: Boolean;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  if GetEnv('3DCONVERTER_CI_TRUST') = '1' then
+  begin
+    TrustCertificate := True;
+    Exit;
+  end;
+  TrustCertificate := MsgBox(
+    '3DConverter needs to add its public self-signed certificate to this Windows user''s Trusted People store to register the Windows 11 Explorer menu.' + #13#10 + #13#10 +
+    'This trust applies only to this user and this PC. The installer remains self-signed and Windows SmartScreen may still show a warning. Continue?',
+    mbConfirmation, MB_YESNO) = IDYES;
+  if not TrustCertificate then Result := False;
+end;
+
+function RunPowerShell(const ScriptName, Arguments: String; Wait: Boolean): Boolean;
+var
+  ExitCode: Integer;
+  ScriptPath: String;
+begin
+  ScriptPath := ExpandConstant('{app}\' + ScriptName);
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '" ' + ExpandConstant(Arguments),
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if not RunPowerShell('Register-ExplorerMenu.ps1', '-AppPath "{app}" -CertificatePath "{app}\3DConverter.cer"', True) then
+      RaiseException('Could not register the signed 3DConverter Windows 11 Explorer menu. See the installation log for details.');
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    if not RunPowerShell('Unregister-ExplorerMenu.ps1', '-AppPath "{app}"', True) then
+      RaiseException('Could not unregister the 3DConverter Explorer package. The application files were kept.');
+  end;
+end;

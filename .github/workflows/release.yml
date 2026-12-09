@@ -78,7 +78,51 @@ jobs:
           go test ./...
           if ($LASTEXITCODE -ne 0) { throw "Go tests failed with exit code $LASTEXITCODE" }
 
-      - name: Build installer
+      - name: Build Explorer command extension and sparse identity package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'stage'
+          $assets = Join-Path $env:RUNNER_TEMP 'package-assets'
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          go build -trimpath -ldflags "-s -w" -o (Join-Path $stage '3DConverter.exe') .
+          if ($LASTEXITCODE -ne 0) { throw "Go build failed with exit code $LASTEXITCODE" }
+          New-Item -ItemType Directory -Force $assets | Out-Null
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -property installationPath
+          if (-not $vs) { throw 'Visual Studio installation was not found.' }
+          $devcmd = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
+          cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 /LD `"$PWD\installer\native\ExplorerCommand.cpp`" /link ole32.lib shell32.lib shlwapi.lib /OUT:`"$stage\3DConverterShell.dll`""
+          if ($LASTEXITCODE -ne 0) { throw "Explorer command DLL build failed: $LASTEXITCODE" }
+          Add-Type -AssemblyName System.Drawing
+          foreach ($logo in @(@('StoreLogo.png',50),@('Square150x150Logo.png',150),@('Square44x44Logo.png',44))) {
+            $bitmap = [Drawing.Bitmap]::new($logo[1], $logo[1])
+            $graphics = [Drawing.Graphics]::FromImage($bitmap)
+            $graphics.Clear([Drawing.Color]::FromArgb(34, 96, 160))
+            $bitmap.Save((Join-Path $assets $logo[0]), [Drawing.Imaging.ImageFormat]::Png)
+            $graphics.Dispose()
+            $bitmap.Dispose()
+          }
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.0' }
+          if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Tag does not contain a numeric package version: $version" }
+          $packageVersion = if ($version.Split('.').Count -eq 3) { "$version.0" } else { $version }
+          $identityDir = Join-Path $env:RUNNER_TEMP 'identity-package'
+          New-Item -ItemType Directory -Force $identityDir | Out-Null
+          $manifest = Join-Path $identityDir 'AppxManifest.xml'
+          (Get-Content 'installer\package\Package.appxmanifest' -Raw).Replace('Version="1.0.0.0"', "Version=`"$packageVersion`"") | Set-Content -Encoding utf8 $manifest
+          Copy-Item 'installer\Register-ExplorerMenu.ps1', 'installer\Unregister-ExplorerMenu.ps1' $stage
+          New-Item -ItemType Directory -Force (Join-Path $stage 'Assets') | Out-Null
+          Copy-Item (Join-Path $assets '*') (Join-Path $stage 'Assets')
+          $makeappx = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Filter makeappx.exe -Recurse |
+            Where-Object { $_.FullName -match '\\x64\\makeappx.exe$' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $makeappx) { throw 'Windows SDK makeappx.exe was not found.' }
+          $identityPath = Join-Path $env:RUNNER_TEMP '3DConverter-Identity.msix'
+          & $makeappx.FullName pack /d $identityDir /p $identityPath /nv /o
+          if ($LASTEXITCODE -ne 0) { throw 'Sparse identity MSIX packaging failed.' }
+          Copy-Item $identityPath $stage
+
+      - name: Build and sign installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -98,12 +142,38 @@ jobs:
           $env:GOARCH = 'amd64'
           go build -trimpath -ldflags "-s -w" -o (Join-Path $stage '3DConverter.exe') .
           if ($LASTEXITCODE -ne 0) { throw "Go build failed with exit code $LASTEXITCODE" }
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          & $iscc "/DAppVersion=$version" "/DStageDir=$stage" 'installer\3DConverter.iss'
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          $signtool = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Filter signtool.exe -Recurse |
+            Where-Object { $_.FullName -match '\\x64\\signtool.exe$' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'Windows SDK signtool.exe was not found.' }
+          $password = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+          $securePassword = ConvertTo-SecureString $password -AsPlainText -Force
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=3DConverter Personal' -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable -KeyLength 3072 -HashAlgorithm SHA256
+          $pfx = Join-Path $env:RUNNER_TEMP '3DConverter-signing.pfx'
+          try {
+            Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $securePassword | Out-Null
+            Export-Certificate -Cert $cert -FilePath (Join-Path $stage '3DConverter.cer') | Out-Null
+            foreach ($binary in (Get-ChildItem $stage -File | Where-Object Name -in @('3DConverter.exe','3DConverterShell.dll'))) {
+              & $signtool.FullName sign /fd SHA256 /f $pfx /p $password $binary.FullName
+              if ($LASTEXITCODE -ne 0) { throw "Signing $($binary.Name) failed." }
+            }
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $password (Join-Path $stage '3DConverter-Identity.msix')
+            if ($LASTEXITCODE -ne 0) { throw 'Signing sparse identity MSIX failed.' }
+            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+            & $iscc "/DAppVersion=$version" "/DStageDir=$stage" 'installer\3DConverter.iss'
+            if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+            $setup = Get-ChildItem 'installer/output' -Filter '3DConverter-Setup-*-x64.exe' | Select-Object -First 1
+            if (-not $setup) { throw 'Compiled installer was not produced.' }
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $password $setup.FullName
+            if ($LASTEXITCODE -ne 0) { throw 'Signing final setup executable failed.' }
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+            Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Verify installer and uninstaller
         shell: pwsh
+        env:
+          3DCONVERTER_CI_TRUST: '1'
         run: |
           $ErrorActionPreference = 'Stop'
           function Stop-InstallerValidation([string]$message) {
@@ -114,37 +184,21 @@ jobs:
           if (-not $setup) { Stop-InstallerValidation 'Compiled installer was not produced.' }
           $installDir = Join-Path $env:LOCALAPPDATA 'Programs\3DConverter'
           $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}_is1'
-          $extensions = @('.3mf', '.3ds', '.obj')
-          $menuKeys = @()
-          foreach ($extension in $extensions) {
-            $root = "HKCU:\Software\Classes\SystemFileAssociations\$extension\shell\3DConverter"
-            $child = Join-Path $root 'ExtendedSubCommandsKey\Shell\ConvertToSTL'
-            $command = Join-Path $child 'command'
-            $menuKeys += $root, $child, $command
-          }
           $installerProcess = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
           if ($installerProcess.ExitCode -ne 0) { Stop-InstallerValidation "Silent installer failed with exit code $($installerProcess.ExitCode)" }
-          foreach ($extension in $extensions) {
-            $root = "HKCU:\Software\Classes\SystemFileAssociations\$extension\shell\3DConverter"
-            $child = Join-Path $root 'ExtendedSubCommandsKey\Shell\ConvertToSTL'
-            $command = Join-Path $child 'command'
-            if ((Get-ItemPropertyValue $root -Name MUIVerb -ErrorAction SilentlyContinue) -ne '3DConverter') { Stop-InstallerValidation "Missing or invalid $extension shell cascade root." }
-            if ((Get-ItemPropertyValue $child -Name MUIVerb -ErrorAction SilentlyContinue) -ne 'Convert to STL') { Stop-InstallerValidation "Missing or invalid $extension Convert to STL cascade." }
-            $expectedCommand = '"' + (Join-Path $installDir '3DConverter.exe') + '" "%1"'
-            if ((Get-ItemPropertyValue $command -Name '(default)' -ErrorAction SilentlyContinue) -ne $expectedCommand) { Stop-InstallerValidation "Missing or invalid $extension cascade command." }
-          }
+          if (-not (Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue)) { Stop-InstallerValidation 'Sparse Explorer identity package was not registered.' }
           if (-not (Test-Path $uninstallKey)) { Stop-InstallerValidation '3DConverter uninstall entry was not registered.' }
           if ((Get-ItemPropertyValue $uninstallKey -Name DisplayName -ErrorAction SilentlyContinue) -ne '3DConverter') { Stop-InstallerValidation 'Uninstall entry does not identify 3DConverter.' }
-          foreach ($file in @('3DConverter.exe', 'assimp.exe', 'LICENSE', 'GO-LICENSE.txt', 'X-SYS-LICENSE.txt', 'INNO-SETUP-LICENSE.txt', 'ASSIMP-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt')) {
+          foreach ($file in @('3DConverter.exe', '3DConverterShell.dll', '3DConverter-Identity.msix', '3DConverter.cer', 'Register-ExplorerMenu.ps1', 'Unregister-ExplorerMenu.ps1', 'assimp.exe', 'LICENSE', 'GO-LICENSE.txt', 'X-SYS-LICENSE.txt', 'INNO-SETUP-LICENSE.txt', 'ASSIMP-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt')) {
             if (-not (Test-Path (Join-Path $installDir $file))) { Stop-InstallerValidation "Installed app file is missing: $file" }
           }
           $uninstaller = Join-Path $installDir 'unins000.exe'
           if (-not (Test-Path $uninstaller)) { Stop-InstallerValidation 'Inno Setup uninstaller was not installed.' }
+          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $installDir '3DConverter.cer'))
           $uninstallerProcess = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
           if ($uninstallerProcess.ExitCode -ne 0) { Stop-InstallerValidation "Silent uninstaller failed with exit code $($uninstallerProcess.ExitCode)" }
-          foreach ($key in $menuKeys) {
-            if (Test-Path $key) { Stop-InstallerValidation "Application-owned shell menu key remains after uninstall: $key" }
-          }
+          if (Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue) { Stop-InstallerValidation 'Sparse Explorer package remains after uninstall.' }
+          if (Get-ChildItem 'Cert:\CurrentUser\TrustedPeople' | Where-Object Thumbprint -eq $certificate.Thumbprint) { Stop-InstallerValidation 'App-owned certificate remains after uninstall.' }
           if (Test-Path $installDir) { Stop-InstallerValidation 'Installed app files remain after uninstall.' }
 
       - name: Upload installer artifact
@@ -157,7 +211,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, windows-11-validation]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -177,3 +231,50 @@ jobs:
           $installer = Get-ChildItem 'release-assets' -Filter '3DConverter-Setup-*-x64.exe' | Select-Object -First 1
           if (-not $installer) { throw 'Installer artifact was not downloaded.' }
           gh release create $env:GITHUB_REF_NAME $installer.FullName --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
+
+  windows-11-validation:
+    needs: build
+    runs-on: windows-2025
+    steps:
+      - name: Check out application
+        uses: actions/checkout@v7
+
+      - name: Download installer artifact
+        uses: actions/download-artifact@v5
+        with:
+          pattern: 3DConverter-Setup-*-x64
+          path: validation
+          merge-multiple: true
+
+      - name: Build Explorer command activation smoke host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -property installationPath
+          if (-not $vs) { throw 'Visual Studio installation was not found.' }
+          $devcmd = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
+          $output = Join-Path $env:RUNNER_TEMP 'ExplorerCommandSmokeTest.exe'
+          cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 `"$PWD\installer\native\ExplorerCommandSmokeTest.cpp`" /link ole32.lib shell32.lib /OUT:`"$output`""
+          if ($LASTEXITCODE -ne 0) { throw "Explorer command smoke host build failed: $LASTEXITCODE" }
+
+      - name: Validate Windows 11 sparse package registration and removal
+        shell: pwsh
+        env:
+          3DCONVERTER_CI_TRUST: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem 'validation' -Filter '3DConverter-Setup-*-x64.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Installer artifact was not downloaded.' }
+          $process = Start-Process $setup.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)." }
+          $package = Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction Stop
+          if (-not $package) { throw 'Sparse package registration was not found.' }
+          $smokeHost = Join-Path $env:RUNNER_TEMP 'ExplorerCommandSmokeTest.exe'
+          & $smokeHost (Join-Path $env:WINDIR 'win.ini')
+          if ($LASTEXITCODE -ne 0) { throw "Explorer COM activation smoke test failed with exit code $LASTEXITCODE." }
+          # This exercises registered COM activation, not Explorer's actual visual menu rendering.
+          $uninstaller = Join-Path $env:LOCALAPPDATA 'Programs\3DConverter\unins000.exe'
+          $remove = Start-Process $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($remove.ExitCode)." }
+          if (Get-AppxPackage -Name 'Jarlex.3DConverter.Sparse' -ErrorAction SilentlyContinue) { throw 'Sparse package remains after uninstall.' }
