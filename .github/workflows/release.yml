@@ -84,17 +84,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $stage = Join-Path $env:RUNNER_TEMP 'stage'
           $assets = Join-Path $env:RUNNER_TEMP 'package-assets'
-          $env:GOOS = 'windows'
-          $env:GOARCH = 'amd64'
-          go build -trimpath -ldflags "-s -w" -o (Join-Path $stage '3DConverter.exe') .
-          if ($LASTEXITCODE -ne 0) { throw "Go build failed with exit code $LASTEXITCODE" }
           New-Item -ItemType Directory -Force $assets | Out-Null
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products '*' -property installationPath
           if (-not $vs) { throw 'Visual Studio installation was not found.' }
           $devcmd = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
-          cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 /LD `"$PWD\installer\native\ExplorerCommand.cpp`" /link ole32.lib shell32.lib shlwapi.lib /OUT:`"$stage\3DConverterShell.dll`""
-          if ($LASTEXITCODE -ne 0) { throw "Explorer command DLL build failed: $LASTEXITCODE" }
+          $compileOutput = cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 /LD `"$PWD\installer\native\ExplorerCommand.cpp`" /link ole32.lib shell32.lib shlwapi.lib uuid.lib /OUT:`"$stage\3DConverterShell.dll`"" 2>&1
+          $compileExitCode = $LASTEXITCODE
+          if ($compileExitCode -ne 0) {
+            $compileDetails = (($compileOutput | Select-Object -Last 8) -join ' ') -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A' -replace ':', '%3A' -replace ',', '%2C'
+            Write-Output "::error title=Explorer COM build::$compileDetails"
+            throw "Explorer command DLL build failed: $compileExitCode"
+          }
           Add-Type -AssemblyName System.Drawing
           foreach ($logo in @(@('StoreLogo.png',50),@('Square150x150Logo.png',150),@('Square44x44Logo.png',44))) {
             $bitmap = [Drawing.Bitmap]::new($logo[1], $logo[1])
@@ -118,8 +119,12 @@ jobs:
             Where-Object { $_.FullName -match '\\x64\\makeappx.exe$' } | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $makeappx) { throw 'Windows SDK makeappx.exe was not found.' }
           $identityPath = Join-Path $env:RUNNER_TEMP '3DConverter-Identity.msix'
-          & $makeappx.FullName pack /d $identityDir /p $identityPath /nv /o
-          if ($LASTEXITCODE -ne 0) { throw 'Sparse identity MSIX packaging failed.' }
+          $packageOutput = & $makeappx.FullName pack /d $identityDir /p $identityPath /nv /o 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            $packageDetails = (($packageOutput | Select-Object -Last 8) -join ' ') -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A' -replace ':', '%3A' -replace ',', '%2C'
+            Write-Output "::error title=Sparse MSIX package build::$packageDetails"
+            throw 'Sparse identity MSIX packaging failed.'
+          }
           Copy-Item $identityPath $stage
 
       - name: Build and sign installer
@@ -140,7 +145,7 @@ jobs:
           Copy-Item $innoLicense.FullName (Join-Path $stage 'INNO-SETUP-LICENSE.txt')
           $env:GOOS = 'windows'
           $env:GOARCH = 'amd64'
-          go build -trimpath -ldflags "-s -w" -o (Join-Path $stage '3DConverter.exe') .
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o (Join-Path $stage '3DConverter.exe') .
           if ($LASTEXITCODE -ne 0) { throw "Go build failed with exit code $LASTEXITCODE" }
           $signtool = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Filter signtool.exe -Recurse |
             Where-Object { $_.FullName -match '\\x64\\signtool.exe$' } | Sort-Object FullName -Descending | Select-Object -First 1
@@ -255,7 +260,7 @@ jobs:
           if (-not $vs) { throw 'Visual Studio installation was not found.' }
           $devcmd = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
           $output = Join-Path $env:RUNNER_TEMP 'ExplorerCommandSmokeTest.exe'
-          cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 `"$PWD\installer\native\ExplorerCommandSmokeTest.cpp`" /link ole32.lib shell32.lib /OUT:`"$output`""
+          cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 `"$PWD\installer\native\ExplorerCommandSmokeTest.cpp`" /link ole32.lib shell32.lib uuid.lib /OUT:`"$output`""
           if ($LASTEXITCODE -ne 0) { throw "Explorer command smoke host build failed: $LASTEXITCODE" }
 
       - name: Validate Windows 11 sparse package registration and removal
