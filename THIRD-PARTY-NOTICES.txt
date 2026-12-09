@@ -1,0 +1,21 @@
+Third-party software notices
+
+Go runtime
+The application executable is built with Go and includes the Go runtime.
+The Go toolchain license text is installed as GO-LICENSE.txt alongside the
+application.
+
+golang.org/x/sys
+The application uses golang.org/x/sys, version 0.30.0. The complete license
+text is installed as X-SYS-LICENSE.txt alongside the application.
+
+Assimp
+The Assimp command-line tool (assimp.exe) is built from the Assimp project,
+https://github.com/assimp/assimp, version 6.0.6. Assimp is distributed under
+the modified BSD 3-Clause license. The complete license text is installed as
+ASSIMP-LICENSE.txt alongside the application.
+
+Inno Setup
+The Windows installer is generated with Inno Setup, version 6.7.1. The
+complete license text is installed as INNO-SETUP-LICENSE.txt alongside the
+application.
