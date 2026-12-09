@@ -1,5 +1,4 @@
 #define AppName "3DConverter"
-#define AppId "{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}"
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
@@ -8,7 +7,7 @@
 #endif
 
 [Setup]
-AppId={#AppId}
+AppId={{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=3DConverter
