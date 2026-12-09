@@ -89,7 +89,7 @@ jobs:
           $vs = & $vswhere -latest -products '*' -property installationPath
           if (-not $vs) { throw 'Visual Studio installation was not found.' }
           $devcmd = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
-          $compileOutput = cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 /LD `"$PWD\installer\native\ExplorerCommand.cpp`" /link ole32.lib shell32.lib shlwapi.lib uuid.lib /OUT:`"$stage\3DConverterShell.dll`"" 2>&1
+          $compileOutput = cmd /c "`"$devcmd`" -arch=amd64 && cl /nologo /std:c++17 /EHsc /O2 /LD `"$PWD\installer\native\ExplorerCommand.cpp`" /link /DEF:`"$PWD\installer\native\ExplorerCommand.def`" ole32.lib shell32.lib shlwapi.lib uuid.lib /OUT:`"$stage\3DConverterShell.dll`"" 2>&1
           $compileExitCode = $LASTEXITCODE
           if ($compileExitCode -ne 0) {
             $compileDetails = (($compileOutput | Select-Object -Last 8) -join ' ') -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A' -replace ':', '%3A' -replace ',', '%2C'

@@ -105,6 +105,6 @@ public:
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown *outer,REFIID iid,void **out) override {if(outer)return CLASS_E_NOAGGREGATION;auto *object=new(std::nothrow) Command(child_);if(!object)return E_OUTOFMEMORY;HRESULT hr=object->QueryInterface(iid,out);object->Release();return hr;}
     HRESULT STDMETHODCALLTYPE LockServer(BOOL){return S_OK;}
 };
-extern "C" HRESULT __declspec(dllexport) WINAPI DllGetClassObject(REFCLSID clsid,REFIID iid,void **out){bool child;if(clsid==CLSID_Converter)child=false;else if(clsid==CLSID_ConvertSTL)child=true;else return CLASS_E_CLASSNOTAVAILABLE;auto *factory=new(std::nothrow) Factory(child);if(!factory)return E_OUTOFMEMORY;HRESULT hr=factory->QueryInterface(iid,out);factory->Release();return hr;}
-extern "C" HRESULT __declspec(dllexport) WINAPI DllCanUnloadNow(){return g_objects==0?S_OK:S_FALSE;}
+extern "C" HRESULT WINAPI DllGetClassObjectImpl(REFCLSID clsid,REFIID iid,void **out){bool child;if(clsid==CLSID_Converter)child=false;else if(clsid==CLSID_ConvertSTL)child=true;else return CLASS_E_CLASSNOTAVAILABLE;auto *factory=new(std::nothrow) Factory(child);if(!factory)return E_OUTOFMEMORY;HRESULT hr=factory->QueryInterface(iid,out);factory->Release();return hr;}
+extern "C" HRESULT WINAPI DllCanUnloadNowImpl(){return g_objects==0?S_OK:S_FALSE;}
 BOOL WINAPI DllMain(HINSTANCE,DWORD,LPVOID){return TRUE;}
