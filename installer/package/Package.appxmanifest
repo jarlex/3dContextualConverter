@@ -36,9 +36,9 @@
         </com:Extension>
         <desktop4:Extension Category="windows.fileExplorerContextMenus">
           <desktop4:FileExplorerContextMenus>
-            <desktop4:ItemType Type=".3mf"><desktop4:Verb Id="3DConverter" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
-            <desktop4:ItemType Type=".3ds"><desktop4:Verb Id="3DConverter" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
-            <desktop4:ItemType Type=".obj"><desktop4:Verb Id="3DConverter" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
+            <desktop4:ItemType Type=".3mf"><desktop4:Verb Id="ConvertToSTL" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
+            <desktop4:ItemType Type=".3ds"><desktop4:Verb Id="ConvertToSTL" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
+            <desktop4:ItemType Type=".obj"><desktop4:Verb Id="ConvertToSTL" Clsid="D3C0A2B1-7C71-4B44-97A1-3D2FCE410001" /></desktop4:ItemType>
           </desktop4:FileExplorerContextMenus>
         </desktop4:Extension>
       </Extensions>
