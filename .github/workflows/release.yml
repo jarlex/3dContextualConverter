@@ -106,8 +106,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          function Stop-InstallerValidation([string]$message) {
+            Write-Output "::error title=Installer validation::$message"
+            exit 1
+          }
           $setup = Get-ChildItem 'installer/output' -Filter '3DConverter-Setup-*-x64.exe' | Select-Object -First 1
-          if (-not $setup) { throw 'Compiled installer was not produced.' }
+          if (-not $setup) { Stop-InstallerValidation 'Compiled installer was not produced.' }
           $installDir = Join-Path $env:LOCALAPPDATA 'Programs\3DConverter'
           $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}_is1'
           $extensions = @('.3mf', '.3ds', '.obj')
@@ -119,29 +123,29 @@ jobs:
             $menuKeys += $root, $child, $command
           }
           & $setup.FullName /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
-          if ($LASTEXITCODE -ne 0) { throw "Silent installer failed with exit code $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) { Stop-InstallerValidation "Silent installer failed with exit code $LASTEXITCODE" }
           foreach ($extension in $extensions) {
             $root = "HKCU:\Software\Classes\SystemFileAssociations\$extension\shell\3DConverter"
             $child = Join-Path $root 'ExtendedSubCommandsKey\Shell\ConvertToSTL'
             $command = Join-Path $child 'command'
-            if ((Get-ItemPropertyValue $root -Name MUIVerb -ErrorAction SilentlyContinue) -ne '3DConverter') { throw "Missing or invalid $extension shell cascade root." }
-            if ((Get-ItemPropertyValue $child -Name MUIVerb -ErrorAction SilentlyContinue) -ne 'Convert to STL') { throw "Missing or invalid $extension Convert to STL cascade." }
+            if ((Get-ItemPropertyValue $root -Name MUIVerb -ErrorAction SilentlyContinue) -ne '3DConverter') { Stop-InstallerValidation "Missing or invalid $extension shell cascade root." }
+            if ((Get-ItemPropertyValue $child -Name MUIVerb -ErrorAction SilentlyContinue) -ne 'Convert to STL') { Stop-InstallerValidation "Missing or invalid $extension Convert to STL cascade." }
             $expectedCommand = '"' + (Join-Path $installDir '3DConverter.exe') + '" "%1"'
-            if ((Get-ItemPropertyValue $command -Name '(default)' -ErrorAction SilentlyContinue) -ne $expectedCommand) { throw "Missing or invalid $extension cascade command." }
+            if ((Get-ItemPropertyValue $command -Name '(default)' -ErrorAction SilentlyContinue) -ne $expectedCommand) { Stop-InstallerValidation "Missing or invalid $extension cascade command." }
           }
-          if (-not (Test-Path $uninstallKey)) { throw '3DConverter uninstall entry was not registered.' }
-          if ((Get-ItemPropertyValue $uninstallKey -Name DisplayName -ErrorAction SilentlyContinue) -ne '3DConverter') { throw 'Uninstall entry does not identify 3DConverter.' }
+          if (-not (Test-Path $uninstallKey)) { Stop-InstallerValidation '3DConverter uninstall entry was not registered.' }
+          if ((Get-ItemPropertyValue $uninstallKey -Name DisplayName -ErrorAction SilentlyContinue) -ne '3DConverter') { Stop-InstallerValidation 'Uninstall entry does not identify 3DConverter.' }
           foreach ($file in @('3DConverter.exe', 'assimp.exe', 'LICENSE', 'GO-LICENSE.txt', 'X-SYS-LICENSE.txt', 'INNO-SETUP-LICENSE.txt', 'ASSIMP-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt')) {
-            if (-not (Test-Path (Join-Path $installDir $file))) { throw "Installed app file is missing: $file" }
+            if (-not (Test-Path (Join-Path $installDir $file))) { Stop-InstallerValidation "Installed app file is missing: $file" }
           }
           $uninstaller = Join-Path $installDir 'unins000.exe'
-          if (-not (Test-Path $uninstaller)) { throw 'Inno Setup uninstaller was not installed.' }
+          if (-not (Test-Path $uninstaller)) { Stop-InstallerValidation 'Inno Setup uninstaller was not installed.' }
           & $uninstaller /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
-          if ($LASTEXITCODE -ne 0) { throw "Silent uninstaller failed with exit code $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) { Stop-InstallerValidation "Silent uninstaller failed with exit code $LASTEXITCODE" }
           foreach ($key in $menuKeys) {
-            if (Test-Path $key) { throw "Application-owned shell menu key remains after uninstall: $key" }
+            if (Test-Path $key) { Stop-InstallerValidation "Application-owned shell menu key remains after uninstall: $key" }
           }
-          if (Test-Path $installDir) { throw "Installed app files remain after uninstall: $installDir" }
+          if (Test-Path $installDir) { Stop-InstallerValidation 'Installed app files remain after uninstall.' }
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v5
