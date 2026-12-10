@@ -6,6 +6,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $identityName = 'Jarlex.3DConverter.Sparse'
 $packagePath = Join-Path $AppPath '3DConverter-Identity.msix'
+$logPath = Join-Path $AppPath 'modern-menu-registration.log'
+function Write-RegistrationStage([string]$Stage) {
+    try {
+        "stage=$Stage" | Add-Content -LiteralPath $logPath -Encoding utf8 -ErrorAction Stop
+    } catch {
+        # Diagnostics must not change registration behavior.
+    }
+}
+try {
+    'stage=script-started' | Set-Content -LiteralPath $logPath -Encoding utf8 -ErrorAction Stop
+} catch {
+    # Diagnostics must not change registration behavior.
+}
 $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
 $trustedPeople = 'Cert:\CurrentUser\TrustedPeople'
 $certificateWasTrusted = @(Get-ChildItem $trustedPeople | Where-Object Thumbprint -eq $certificate.Thumbprint).Count -gt 0
@@ -17,7 +30,9 @@ try {
     }
     try {
         $registrationStage = 'package-registration'
+        Write-RegistrationStage $registrationStage
         Add-AppxPackage -Path $packagePath -ExternalLocation $AppPath -ErrorAction Stop
+        Write-RegistrationStage 'package-registration-complete'
     } catch {
         if ($_.Exception.HResult.ToString('X8') -ne '80073CFB') {
             throw
@@ -37,7 +52,6 @@ try {
     $exceptionMessage = $_.Exception.Message -replace '(?i)[a-z]:\\[^\r\n]*', '[path]' -replace '\\\\[^\r\n]*', '[path]'
     $exceptionMessage = ($exceptionMessage -replace '[\r\n]+', ' ')
     if ($exceptionMessage.Length -gt 300) { $exceptionMessage = $exceptionMessage.Substring(0, 300) }
-    $logPath = Join-Path $AppPath 'modern-menu-registration.log'
     try {
         "stage=$registrationStage`ntype=$exceptionType`nmessage=$exceptionMessage" |
             Set-Content -LiteralPath $logPath -Encoding utf8 -ErrorAction Stop
