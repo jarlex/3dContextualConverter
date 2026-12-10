@@ -45,7 +45,7 @@ int wmain(int argc, wchar_t **argv) {
     IShellItemArray *twoItems = nullptr;
     PIDLIST_ABSOLUTE pidls[2] = {};
 
-    hr = CoCreateInstance(CLSID_Converter, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&root));
+    hr = CoCreateInstance(CLSID_Converter, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&root));
     if (FAILED(hr)) { std::wcerr << L"Root activation failed: 0x" << std::hex << hr << L"\n"; goto cleanup; }
     if (!expectTitle(root, L"3DConverter")) goto cleanup;
     hr = root->EnumSubCommands(&enumerator);
