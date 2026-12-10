@@ -27,7 +27,7 @@ $registrationStage = 'certificate-store-open'
 try {
     $trustedPeople = [System.Security.Cryptography.X509Certificates.X509Store]::new(
         [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
-        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
     $trustedPeople.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
     $registrationStage = 'certificate-load'
     Write-RegistrationStage $registrationStage

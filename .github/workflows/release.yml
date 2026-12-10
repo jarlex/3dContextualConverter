@@ -291,7 +291,7 @@ jobs:
             }
             throw 'Sparse package registration was not found.'
           }
-          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}_is1'
+          $uninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C47B4AE5-827A-41EE-9C15-9AB8E4B22E91}_is1'
           if (-not (Test-Path $uninstallKey)) {
             Write-BoundedDiagnostic 'Uninstall entry missing' @('Inno Setup did not create its per-user uninstall registration.')
             throw '3DConverter uninstall entry was not registered.'
@@ -331,7 +331,7 @@ jobs:
           }
           $trustedPeople = [System.Security.Cryptography.X509Certificates.X509Store]::new(
             [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
-            [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
+            [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
           $trustedPeople.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
           $certificateRemains = @($trustedPeople.Certificates | Where-Object Thumbprint -eq $certificate.Thumbprint).Count -gt 0
           $trustedPeople.Close()
