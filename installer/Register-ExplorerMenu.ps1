@@ -9,7 +9,7 @@ $packagePath = Join-Path $AppPath '3DConverter-Identity.msix'
 $logPath = Join-Path $AppPath 'modern-menu-registration.log'
 function Write-RegistrationStage([string]$Stage) {
     try {
-        "stage=$Stage" | Add-Content -LiteralPath $logPath -Encoding utf8 -ErrorAction Stop
+        "stage=$Stage" | Set-Content -LiteralPath $logPath -Encoding utf8 -ErrorAction Stop
     } catch {
         # Diagnostics must not change registration behavior.
     }
@@ -19,12 +19,18 @@ try {
 } catch {
     # Diagnostics must not change registration behavior.
 }
-$certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
+$certificate = $null
 $trustedPeople = 'Cert:\CurrentUser\TrustedPeople'
-$certificateWasTrusted = @(Get-ChildItem $trustedPeople | Where-Object Thumbprint -eq $certificate.Thumbprint).Count -gt 0
-$registrationStage = 'certificate-import'
+$certificateWasTrusted = $false
+$registrationStage = 'certificate-load'
 
 try {
+    Write-RegistrationStage $registrationStage
+    $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
+    $registrationStage = 'certificate-store-check'
+    Write-RegistrationStage $registrationStage
+    $certificateWasTrusted = @(Get-ChildItem $trustedPeople | Where-Object Thumbprint -eq $certificate.Thumbprint).Count -gt 0
+    $registrationStage = 'certificate-import'
     if (-not $certificateWasTrusted) {
         Import-Certificate -FilePath $CertificatePath -CertStoreLocation $trustedPeople | Out-Null
     }
@@ -32,7 +38,6 @@ try {
         $registrationStage = 'package-registration'
         Write-RegistrationStage $registrationStage
         Add-AppxPackage -Path $packagePath -ExternalLocation $AppPath -ErrorAction Stop
-        Write-RegistrationStage 'package-registration-complete'
     } catch {
         if ($_.Exception.HResult.ToString('X8') -ne '80073CFB') {
             throw
@@ -47,6 +52,7 @@ try {
         Remove-AppxPackage -Package $existing.PackageFullName -ErrorAction Stop
         Add-AppxPackage -Path $packagePath -ExternalLocation $AppPath -ErrorAction Stop
     }
+    Write-RegistrationStage 'package-registration-complete'
 } catch {
     $exceptionType = $_.Exception.GetType().Name
     $exceptionMessage = $_.Exception.Message -replace '(?i)[a-z]:\\[^\r\n]*', '[path]' -replace '\\\\[^\r\n]*', '[path]'
@@ -58,11 +64,11 @@ try {
     } catch {
         # Preserve the registration failure if diagnostics cannot be written.
     }
-    if (-not $certificateWasTrusted) {
+    if ($certificate -and -not $certificateWasTrusted) {
         Get-ChildItem $trustedPeople | Where-Object Thumbprint -eq $certificate.Thumbprint |
             Remove-Item -Force -ErrorAction SilentlyContinue
     }
-    throw
+    exit 1
 }
 
 # Retire stale per-release certificates owned by this app after registration succeeds.
