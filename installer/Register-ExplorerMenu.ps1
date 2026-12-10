@@ -20,23 +20,24 @@ try {
     # Diagnostics must not change registration behavior.
 }
 $certificate = $null
-$trustedPeople = 'Cert:\CurrentUser\TrustedPeople'
+$trustedPeople = $null
 $certificateWasTrusted = $false
-$registrationStage = 'certificate-load'
+$registrationStage = 'certificate-store-open'
 
 try {
-    $registrationStage = 'certificate-provider-load'
-    Write-RegistrationStage $registrationStage
-    Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+    $trustedPeople = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+        [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
+    $trustedPeople.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
     $registrationStage = 'certificate-load'
     Write-RegistrationStage $registrationStage
     $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
     $registrationStage = 'certificate-store-check'
     Write-RegistrationStage $registrationStage
-    $certificateWasTrusted = @(Get-ChildItem $trustedPeople | Where-Object Thumbprint -eq $certificate.Thumbprint).Count -gt 0
+    $certificateWasTrusted = @($trustedPeople.Certificates | Where-Object Thumbprint -eq $certificate.Thumbprint).Count -gt 0
     $registrationStage = 'certificate-import'
     if (-not $certificateWasTrusted) {
-        Import-Certificate -FilePath $CertificatePath -CertStoreLocation $trustedPeople | Out-Null
+        $trustedPeople.Add($certificate)
     }
     try {
         $registrationStage = 'package-registration'
@@ -69,15 +70,21 @@ try {
         # Preserve the registration failure if diagnostics cannot be written.
     }
     if ($certificate -and -not $certificateWasTrusted) {
-        Get-ChildItem $trustedPeople | Where-Object Thumbprint -eq $certificate.Thumbprint |
-            Remove-Item -Force -ErrorAction SilentlyContinue
+        try { $trustedPeople.Remove($certificate) } catch { }
+    }
+    if ($trustedPeople) {
+        try { $trustedPeople.Close() } catch { }
     }
     exit 1
 }
 
 # Retire stale per-release certificates owned by this app after registration succeeds.
-Get-ChildItem $trustedPeople | Where-Object { $_.Subject -eq 'CN=3DConverter Personal' -and $_.Thumbprint -ne $certificate.Thumbprint } |
-    Remove-Item -Force
+foreach ($storedCertificate in @($trustedPeople.Certificates)) {
+    if ($storedCertificate.Subject -eq 'CN=3DConverter Personal' -and $storedCertificate.Thumbprint -ne $certificate.Thumbprint) {
+        $trustedPeople.Remove($storedCertificate)
+    }
+}
+$trustedPeople.Close()
 
 # Replace the static cascade installed by v0.1.1 only after package registration succeeds.
 foreach ($extension in @('.3mf', '.3ds', '.obj')) {

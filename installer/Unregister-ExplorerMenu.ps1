@@ -16,5 +16,13 @@ foreach ($extension in @('.3mf', '.3ds', '.obj')) {
 }
 
 # Remove every release certificate owned by this app, without touching unrelated trust.
-Get-ChildItem 'Cert:\CurrentUser\TrustedPeople' | Where-Object { $_.Subject -eq 'CN=3DConverter Personal' } |
-    Remove-Item -Force
+$trustedPeople = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+    [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
+    [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
+$trustedPeople.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+foreach ($certificate in @($trustedPeople.Certificates)) {
+    if ($certificate.Subject -eq 'CN=3DConverter Personal') {
+        $trustedPeople.Remove($certificate)
+    }
+}
+$trustedPeople.Close()

@@ -329,7 +329,13 @@ jobs:
             Write-BoundedDiagnostic 'Sparse package remained' @('The sparse identity remained registered after uninstall.')
             throw 'Sparse package remains after uninstall.'
           }
-          if (Get-ChildItem 'Cert:\CurrentUser\TrustedPeople' | Where-Object Thumbprint -eq $certificate.Thumbprint) {
+          $trustedPeople = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+            [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPeople,
+            [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
+          $trustedPeople.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+          $certificateRemains = @($trustedPeople.Certificates | Where-Object Thumbprint -eq $certificate.Thumbprint).Count -gt 0
+          $trustedPeople.Close()
+          if ($certificateRemains) {
             Write-BoundedDiagnostic 'Certificate remained' @('The app-owned Trusted People certificate remained after uninstall.')
             throw 'App-owned certificate remains after uninstall.'
           }
