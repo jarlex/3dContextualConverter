@@ -34,6 +34,9 @@ Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\Uninstall 3DConverter"; Filename: "{uninstallexe}"
 
+[UninstallDelete]
+Type: files; Name: "{app}\modern-menu-registration.log"
+
 [Code]
 const
   IdentityName = 'Jarlex.3DConverter.Sparse';
