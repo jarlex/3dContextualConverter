@@ -25,6 +25,10 @@ $certificateWasTrusted = $false
 $registrationStage = 'certificate-load'
 
 try {
+    $registrationStage = 'certificate-provider-load'
+    Write-RegistrationStage $registrationStage
+    Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+    $registrationStage = 'certificate-load'
     Write-RegistrationStage $registrationStage
     $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificatePath)
     $registrationStage = 'certificate-store-check'
